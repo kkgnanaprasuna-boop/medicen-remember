@@ -1,0 +1,191 @@
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: Arial, sans-serif;
+  background: #f4f6fc;
+  color: #252542;
+}
+
+.app {
+  max-width: 1100px;
+  margin: auto;
+  padding: 30px 20px;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 30px;
+  flex-wrap: wrap;
+  gap: 15px;
+}
+
+.header h1 {
+  color: #6246d9;
+  margin-bottom: 8px;
+}
+
+.header p {
+  color: #777;
+}
+
+.status {
+  background: #e5f8ed;
+  color: #16834a;
+  padding: 10px 16px;
+  border-radius: 20px;
+}
+
+.welcome {
+  background: linear-gradient(120deg, #6246d9, #9178ed);
+  color: white;
+  padding: 35px;
+  border-radius: 16px;
+  margin-bottom: 25px;
+}
+
+.welcome h2 {
+  margin-bottom: 10px;
+  font-size: 28px;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+  margin-bottom: 25px;
+}
+
+.stat-card, .card {
+  background: white;
+  padding: 25px;
+  border-radius: 14px;
+  box-shadow: 0 4px 15px rgba(0,0,0,0.04);
+}
+
+.stat-card h3 {
+  font-size: 30px;
+  color: #6246d9;
+  margin-bottom: 8px;
+}
+
+.stat-card p {
+  color: #777;
+}
+
+.card {
+  margin-bottom: 25px;
+}
+
+.card h2 {
+  margin-bottom: 22px;
+  font-size: 21px;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+label {
+  font-weight: bold;
+  margin-top: 5px;
+}
+
+input {
+  padding: 13px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  font-size: 15px;
+}
+
+button {
+  background: #6246d9;
+  color: white;
+  border: none;
+  padding: 13px 18px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: bold;
+  margin-top: 8px;
+}
+
+button:hover {
+  background: #5034c4;
+}
+
+.empty {
+  color: #888;
+  text-align: center;
+  padding: 20px;
+}
+
+.medicine {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  border-bottom: 1px solid #eee;
+  padding: 18px 0;
+  flex-wrap: wrap;
+}
+
+.medicine h3 {
+  margin-bottom: 8px;
+}
+
+.medicine p {
+  color: #777;
+  margin-bottom: 8px;
+}
+
+.taken {
+  color: #16834a;
+  font-weight: bold;
+}
+
+.pending {
+  color: #d18a18;
+  font-weight: bold;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.delete {
+  background: #e34c4c;
+}
+
+.delete:hover {
+  background: #c83232;
+}
+
+footer {
+  text-align: center;
+  padding: 25px;
+  color: #888;
+}
+
+@media (max-width: 650px) {
+  .stats {
+    grid-template-columns: 1fr;
+  }
+
+  .welcome {
+    padding: 25px;
+  }
+
+  .medicine {
+    align-items: flex-start;
+  }
+}
