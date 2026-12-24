@@ -1,65 +1,441 @@
-require('dotenv').config();
-const express = require('express');
-const cors = require('cors');
-const mongoose = require('mongoose');
-const bcrypt = require('bcrypt');
-const jwt = require('jsonwebtoken');
-const { User, Medicine } = require('./models');
+
+import express from 'express';
+import mongoose from 'mongoose';
+import cors from 'cors';
+import dotenv from 'dotenv';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+
+dotenv.config();
 
 const app = express();
-app.use(cors({ origin: process.env.CLIENT_URL }));
+
 app.use(express.json());
 
-const fail = (res, code, message) => res.status(code).json({ message });
-const session = (u) => ({
-  token: jwt.sign({ id: u._id }, process.env.JWT_SECRET, { expiresIn: '1d' }),
-  name: u.name
+app.use(cors({
+  origin: process.env.CLIENT_URL || '*'
+}));
+
+// ===============================
+// MONGODB CONNECTION
+// ===============================
+
+const MONGO_URI = process.env.MONGO_URI;
+
+if (!MONGO_URI) {
+  console.error('MONGO_URI is missing');
+  process.exit(1);
+}
+
+mongoose.connect(MONGO_URI)
+  .then(() => {
+    console.log('MongoDB connected successfully');
+  })
+  .catch((error) => {
+    console.error('MongoDB connection failed:', error.message);
+    process.exit(1);
+  });
+
+// ===============================
+// USER MODEL
+// ===============================
+
+const userSchema = new mongoose.Schema({
+  name: {
+    type: String,
+    required: true,
+    trim: true
+  },
+  email: {
+    type: String,
+    required: true,
+    unique: true,
+    lowercase: true,
+    trim: true
+  },
+  password: {
+    type: String,
+    required: true
+  }
+}, {
+  timestamps: true
 });
 
-app.post('/api/auth/register', async (req, res) => {
-  const { name, email, password } = req.body || {};
-  if (typeof password !== 'string' || password.length < 6) return fail(res, 400, 'Password needs at least 6 characters');
-  const user = await User.create({ name, email, password: await bcrypt.hash(password, 10) });
-  res.status(201).json(session(user));
+const User = mongoose.model('User', userSchema);
+
+// ===============================
+// MEDICINE MODEL
+// ===============================
+
+const medicineSchema = new mongoose.Schema({
+  userId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: true
+  },
+  name: {
+    type: String,
+    required: true
+  },
+  dosage: String,
+  frequency: String,
+  time: String,
+  startDate: String,
+  endDate: String,
+  notes: String
+}, {
+  timestamps: true
 });
 
-app.post('/api/auth/login', async (req, res) => {
-  const { email, password } = req.body || {};
-  const user = await User.findOne({ email: String(email || '').trim().toLowerCase() });
-  if (!user || !(await bcrypt.compare(String(password || ''), user.password))) return fail(res, 401, 'Wrong email or password');
-  res.json(session(user));
-});
+const Medicine = mongoose.model('Medicine', medicineSchema);
 
-const auth = (req, res, next) => {
+// ===============================
+// AUTHENTICATION MIDDLEWARE
+// ===============================
+
+const authenticate = (req, res, next) => {
   try {
-    const token = (req.headers.authorization || '').split(' ')[1];
-    req.userId = jwt.verify(token, process.env.JWT_SECRET).id;
+    const authHeader = req.headers.authorization;
+
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({
+        message: 'Please login first'
+      });
+    }
+
+    const token = authHeader.split(' ')[1];
+
+    const decoded = jwt.verify(
+      token,
+      process.env.JWT_SECRET
+    );
+
+    req.userId = decoded.userId;
+
     next();
-  } catch { fail(res, 401, 'Please log in again'); }
+
+  } catch (error) {
+    return res.status(401).json({
+      message: 'Invalid or expired token'
+    });
+  }
 };
 
-const pick = (body = {}) => Object.fromEntries(
-  ['medicineName', 'dosage', 'date', 'time', 'notes', 'status']
-    .filter((k) => body[k] !== undefined).map((k) => [k, body[k]]));
-const own = (req) => ({ _id: req.params.id, user: req.userId });
-const send = (res, doc) => doc ? res.json(doc) : fail(res, 404, 'Medicine not found');
+// ===============================
+// HOME ROUTE
+// ===============================
 
-app.get('/api/medicines', auth, async (req, res) =>
-  res.json(await Medicine.find({ user: req.userId }).sort({ date: 1, time: 1 })));
-app.post('/api/medicines', auth, async (req, res) =>
-  res.status(201).json(await Medicine.create({ ...pick(req.body), user: req.userId })));
-app.get('/api/medicines/:id', auth, async (req, res) => send(res, await Medicine.findOne(own(req))));
-app.put('/api/medicines/:id', auth, async (req, res) =>
-  send(res, await Medicine.findOneAndUpdate(own(req), pick(req.body), { new: true, runValidators: true })));
-app.delete('/api/medicines/:id', auth, async (req, res) => send(res, await Medicine.findOneAndDelete(own(req))));
-
-app.use((err, req, res, next) => {
-  if (err.code === 11000) return fail(res, 409, 'Email is already registered');
-  if (['ValidationError', 'CastError'].includes(err.name) || err.status === 400) return fail(res, 400, err.message);
-  console.error(err);
-  fail(res, 500, 'Server error');
+app.get('/', (req, res) => {
+  res.json({
+    message: 'Medicine Reminder API is running!'
+  });
 });
 
-mongoose.connect(process.env.MONGO_URI)
-  .then(() => app.listen(process.env.PORT || 5000, () => console.log('Server running')))
-  .catch((e) => { console.error(e.message); process.exit(1); });
+// ===============================
+// HEALTH CHECK
+// ===============================
+
+app.get('/api/health', (req, res) => {
+  res.json({
+    status: 'OK',
+    database: mongoose.connection.readyState === 1
+      ? 'connected'
+      : 'disconnected'
+  });
+});
+
+// ===============================
+// REGISTER USER
+// ===============================
+
+app.post('/api/register', async (req, res) => {
+  try {
+    const { name, email, password } = req.body;
+
+    if (!name || !email || !password) {
+      return res.status(400).json({
+        message: 'Please fill all fields'
+      });
+    }
+
+    if (password.length < 8) {
+      return res.status(400).json({
+        message: 'Password must be at least 8 characters'
+      });
+    }
+
+    const existingUser = await User.findOne({
+      email: email.toLowerCase()
+    });
+
+    if (existingUser) {
+      return res.status(409).json({
+        message: 'Email already registered'
+      });
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 12);
+
+    const user = await User.create({
+      name,
+      email,
+      password: hashedPassword
+    });
+
+    res.status(201).json({
+      message: 'Registration successful',
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email
+      }
+    });
+
+  } catch (error) {
+    console.error('Register error:', error);
+
+    res.status(500).json({
+      message: 'Registration failed'
+    });
+  }
+});
+
+// ===============================
+// LOGIN USER
+// ===============================
+
+app.post('/api/login', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+
+    if (!email || !password) {
+      return res.status(400).json({
+        message: 'Email and password required'
+      });
+    }
+
+    const user = await User.findOne({
+      email: email.toLowerCase()
+    });
+
+    if (!user) {
+      return res.status(401).json({
+        message: 'Invalid email or password'
+      });
+    }
+
+    const passwordMatch = await bcrypt.compare(
+      password,
+      user.password
+    );
+
+    if (!passwordMatch) {
+      return res.status(401).json({
+        message: 'Invalid email or password'
+      });
+    }
+
+    if (!process.env.JWT_SECRET) {
+      return res.status(500).json({
+        message: 'Authentication configuration missing'
+      });
+    }
+
+    const token = jwt.sign(
+      { userId: user._id },
+      process.env.JWT_SECRET,
+      { expiresIn: '7d' }
+    );
+
+    res.json({
+      message: 'Login successful',
+      token,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email
+      }
+    });
+
+  } catch (error) {
+    console.error('Login error:', error);
+
+    res.status(500).json({
+      message: 'Login failed'
+    });
+  }
+});
+
+// ===============================
+// GET USER PROFILE
+// ===============================
+
+app.get('/api/profile', authenticate, async (req, res) => {
+  try {
+    const user = await User.findById(req.userId)
+      .select('-password');
+
+    if (!user) {
+      return res.status(404).json({
+        message: 'User not found'
+      });
+    }
+
+    res.json(user);
+
+  } catch (error) {
+    res.status(500).json({
+      message: 'Could not load profile'
+    });
+  }
+});
+
+// ===============================
+// ADD MEDICINE
+// ===============================
+
+app.post('/api/medicines', authenticate, async (req, res) => {
+  try {
+    const {
+      name,
+      dosage,
+      frequency,
+      time,
+      startDate,
+      endDate,
+      notes
+    } = req.body;
+
+    if (!name) {
+      return res.status(400).json({
+        message: 'Medicine name is required'
+      });
+    }
+
+    const medicine = await Medicine.create({
+      userId: req.userId,
+      name,
+      dosage,
+      frequency,
+      time,
+      startDate,
+      endDate,
+      notes
+    });
+
+    res.status(201).json({
+      message: 'Medicine added successfully',
+      medicine
+    });
+
+  } catch (error) {
+    console.error('Add medicine error:', error);
+
+    res.status(500).json({
+      message: 'Could not add medicine'
+    });
+  }
+});
+
+// ===============================
+// GET MEDICINES
+// ===============================
+
+app.get('/api/medicines', authenticate, async (req, res) => {
+  try {
+    const medicines = await Medicine.find({
+      userId: req.userId
+    }).sort({ createdAt: -1 });
+
+    res.json(medicines);
+
+  } catch (error) {
+    res.status(500).json({
+      message: 'Could not fetch medicines'
+    });
+  }
+});
+
+// ===============================
+// UPDATE MEDICINE
+// ===============================
+
+app.put('/api/medicines/:id', authenticate, async (req, res) => {
+  try {
+    const medicine = await Medicine.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        userId: req.userId
+      },
+      req.body,
+      {
+        new: true,
+        runValidators: true
+      }
+    );
+
+    if (!medicine) {
+      return res.status(404).json({
+        message: 'Medicine not found'
+      });
+    }
+
+    res.json({
+      message: 'Medicine updated successfully',
+      medicine
+    });
+
+  } catch (error) {
+    res.status(400).json({
+      message: 'Could not update medicine'
+    });
+  }
+});
+
+// ===============================
+// DELETE MEDICINE
+// ===============================
+
+app.delete('/api/medicines/:id', authenticate, async (req, res) => {
+  try {
+    const medicine = await Medicine.findOneAndDelete({
+      _id: req.params.id,
+      userId: req.userId
+    });
+
+    if (!medicine) {
+      return res.status(404).json({
+        message: 'Medicine not found'
+      });
+    }
+
+    res.json({
+      message: 'Medicine deleted successfully'
+    });
+
+  } catch (error) {
+    res.status(500).json({
+      message: 'Could not delete medicine'
+    });
+  }
+});
+
+// ===============================
+// 404 ROUTE
+// ===============================
+
+app.use((req, res) => {
+  res.status(404).json({
+    message: 'API route not found'
+  });
+});
+
+// ===============================
+// START SERVER
+// ===============================
+
+const PORT = process.env.PORT || 5000;
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Server running on port ${PORT}`);
+});
